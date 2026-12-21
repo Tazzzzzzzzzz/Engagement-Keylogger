@@ -1,0 +1,12 @@
+# Keys are generated locally on first run and must never be committed
+*.pem
+
+# Runtime output
+log.txt
+log.enc
+EncryptedKey.enc
+hashlog.txt
+Decrypted-Log.txt
+DecryptHash.txt
+
+__pycache__/
