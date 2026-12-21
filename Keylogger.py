@@ -55,6 +55,17 @@ def start_listener():
         listener.join()                                                 # Returns string from listener
         
 # Function that terminates Keystroke Logging
+# Generates a fresh RSA key pair on first run instead of shipping one in the repo.
+# private.pem must stay on the examiner's machine and must never be committed.
+def ensure_keypair():
+    if not os.path.exists('public.pem'):
+        key = RSA.generate(3072)
+        with open('private.pem','wb') as f:
+            f.write(key.export_key())
+        with open('public.pem','wb') as f:
+            f.write(key.publickey().export_key())
+
+
 def stop_recording():
     global recording                                                    # Global variable for recording
     start.config(text="Not Recording")                                  # Sets label to "not recording", shows capture has stopped
@@ -67,13 +78,14 @@ def stop_recording():
     with open('hashlog.txt','w') as wf:                                 # Creates a text file to write to
         wf.write(fileh.hexdigest())                                     # Hashes the data using hexdigest, than writes to file
     AESkey = os.urandom(16)                                             # Returns a random string by byte length 16. Suitable for cryptographic use
-    iv = 'IV12345678912345'                                             # Initialization vector is predefined to be 16 bytes long
-    obj = AES.new(AESkey, AES.MODE_CBC, IV=bytes(iv,encoding='utf-8'))  # Creates AES encryption object. Using random key, block cipher mode and IV in bytes
+    iv = os.urandom(16)                                                 # Random 16 byte IV for every log (a fixed IV leaks patterns between logs)
+    obj = AES.new(AESkey, AES.MODE_CBC, IV=iv)                          # Creates AES encryption object. Using random key, block cipher mode and IV
     with open('log.txt','rb') as ef:                                    # Reads bytes of log file
         data = ef.read()                                                # Sets data variable to byte data from file
     ciphertext = obj.encrypt(pad(data,AES.block_size))                  # Encrypts the data and pads to fit correct byte size for AES encryption
     with open('log.enc','wb') as wef:                                   # Creates encrypted log file, with writable bytes property
-        wef.write(ciphertext)                                           # Writes encrypted log file to log.enc
+        wef.write(iv + ciphertext)                                      # Writes IV followed by the encrypted log to log.enc
+    ensure_keypair()                                                    # Creates a key pair if this is the first run
     with open('public.pem','rb') as k:                                  # Opens public key file 
         KeyE = RSA.importKey(k.read())                                  # Reads public key using RSA, encoded in standard form
     cipher = Cipher_PKCS1_v1_5.new(KeyE)                                # Creates cipher object using PKCS1 and public key
@@ -125,7 +137,6 @@ def format_date():
 
 # Function that decrypts the log file
 def decryption():
-    iv = 'IV12345678912345'                                             # Sets orginal 16byte IV
     privatekey = askopenfilename(title="Select Private Key",filetypes=[("All Files","*.*")]) # Dialogue box to select privatekey
     with open(privatekey,'rb') as h:                                    # Opens private key and reads bytes
         pkey = RSA.importKey(h.read())                                  # Uses RSA importkey to read private key in correct formatting
@@ -136,8 +147,9 @@ def decryption():
     decrypted = decipher.decrypt(message, None)                         # Applies RSA deryption to encrypted key
     encryptedfile = askopenfilename(title="Select Encrypted Log File",filetypes=[("All Files","*.*")]) # Dialouge box to select encrypted log file
     with open(encryptedfile,'rb') as rf:
-        ciphertext = rf.read()                                          # Reads encrypted log file
-    obj2 = AES.new(decrypted,AES.MODE_CBC,IV=bytes(iv,encoding='utf-8'))# Creates AES decryption object using decrypted RSA AES encryption key
+        iv = rf.read(16)                                                # First 16 bytes are the IV
+        ciphertext = rf.read()                                          # Rest is the encrypted log
+    obj2 = AES.new(decrypted,AES.MODE_CBC,IV=iv)                        # Creates AES decryption object using decrypted RSA AES encryption key
     ciphertext = unpad(obj2.decrypt(ciphertext), AES.block_size)        # Applies decipher to encrypted file, unpads AES blocksize. Removing padding
     with open('Decrypted-Log.txt','wb') as wff:                         # Creates a decrypted log file 
         wff.write(ciphertext)                                           # Writes decrypted log data to file
